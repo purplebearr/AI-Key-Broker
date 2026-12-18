@@ -132,12 +132,44 @@ mean/variance, so memory per key is constant.
   run separate instances with different keys behind your own routing. `--workers` is
   deliberately not set in the image.
 
+## Troubleshooting
+
+**`socket.gaierror: [Errno -2] Name or service not known` on startup.** The connection
+URL's host is not resolvable. The usual cause is a `DATABASE_URL` whose password
+contains a character that is structural in a URL — `postgresql+asyncpg://u:p@ss@db/x`
+parses with the host `ss@db`. Set the `POSTGRES_*` parts instead and let the broker
+encode them, or percent-encode the password. The broker now refuses to start with a
+message naming the bad host rather than failing at DNS.
+
+**`password authentication failed for user "broker"` after changing
+`POSTGRES_PASSWORD`.** The `postgres` image only applies `POSTGRES_PASSWORD` when it
+initialises an empty data directory. Once the `pgdata` volume exists, the role keeps
+the password it was created with. Either reset the volume (destroys the broker's data,
+which is the right choice before the first successful start):
+
+```bash
+docker compose down -v && docker compose up --build
+```
+
+or change the role's password in place and keep the data:
+
+```bash
+docker compose exec db psql -U broker -d broker \
+  -c "ALTER ROLE broker PASSWORD 'the password now in .env';"
+docker compose restart broker
+```
+
+**The broker exits before the database is ready.** It retries for about a minute
+(`DB_CONNECT_ATTEMPTS`) and logs each attempt with the host it is trying.
+
 ## Configuration
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
 | `BROKER_SECRET` | generated into the data dir | Encrypts provider keys, signs sessions |
-| `DATABASE_URL` | SQLite in the data dir | `postgresql+asyncpg://user:pass@host/db` |
+| `POSTGRES_HOST` / `POSTGRES_PORT` / `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | unset / `5432` / `broker` / — / `broker` | Connection parts. Set `POSTGRES_HOST` to use PostgreSQL; the broker builds and encodes the URL itself, so any password works |
+| `DATABASE_URL` | built from the parts, else SQLite in the data dir | A full URL, if you prefer one: `postgresql+asyncpg://user:pass@host/db`. Percent-encode the password (`@` becomes `%40`) |
+| `DB_CONNECT_ATTEMPTS` | `30` | Startup retries while waiting for the database |
 | `BROKER_DATA_DIR` | `./data` | Where the generated secret (and dev SQLite file) live |
 | `BROKER_ADMIN_USERNAME` / `BROKER_ADMIN_PASSWORD` | `admin` / generated | First admin account |
 | `TRUST_PROXY_HEADERS` | `false` | Read the client IP from `X-Forwarded-For` |

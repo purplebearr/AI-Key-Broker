@@ -1,16 +1,21 @@
 """Database models and engine. PostgreSQL (asyncpg) in production; SQLite works for dev/tests."""
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
+import logging
 from typing import Any
 
 from sqlalchemy import (
     JSON, BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, func, Index,
 )
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from .config import settings
+
+log = logging.getLogger("broker.db")
 
 
 def utcnow() -> dt.datetime:
@@ -99,6 +104,25 @@ def _engine_kwargs() -> dict[str, Any]:
     return {"pool_size": 10, "max_overflow": 20, "pool_pre_ping": True}
 
 
+def _check_url(url: str) -> None:
+    """Catch the classic misconfiguration: an unencoded @ or / in the password.
+
+    'postgresql+asyncpg://user:p@ss@db/broker' parses with host 'ss@db', which fails
+    DNS resolution with a bare 'Name or service not known' far from its cause.
+    """
+    if url.startswith("sqlite"):
+        return
+    host = make_url(url).host or ""
+    if "@" in host or "/" in host:
+        raise RuntimeError(
+            f"DATABASE_URL parsed to the host {host!r}, which is not a hostname. The password "
+            f"most likely contains a character that is structural in a URL (@ : / # ?). Either "
+            f"percent-encode it (@ becomes %40) or set POSTGRES_HOST, POSTGRES_USER, "
+            f"POSTGRES_PASSWORD and POSTGRES_DB instead and let the broker build the URL."
+        )
+
+
+_check_url(settings.database_url)
 engine = create_async_engine(settings.database_url, **_engine_kwargs())
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
 
@@ -108,8 +132,35 @@ async def dispose_db() -> None:
     await engine.dispose()
 
 
+def _target() -> str:
+    """Where we are connecting, with the password removed, for log messages."""
+    url = engine.url
+    return url.render_as_string(hide_password=True)
+
+
 async def init_db() -> None:
-    async with engine.begin() as conn:
-        if settings.is_sqlite:
-            await conn.exec_driver_sql("PRAGMA journal_mode=WAL")
-        await conn.run_sync(Base.metadata.create_all)
+    """Create the schema, waiting for the database to accept connections.
+
+    A database container can be reachable a moment before the broker starts, so a
+    connection failure is retried with backoff instead of crash-looping the process.
+    """
+    attempts = max(1, settings.db_connect_attempts)
+    delay = 0.5
+    for attempt in range(1, attempts + 1):
+        try:
+            async with engine.begin() as conn:
+                if settings.is_sqlite:
+                    await conn.exec_driver_sql("PRAGMA journal_mode=WAL")
+                await conn.run_sync(Base.metadata.create_all)
+            return
+        except Exception as exc:
+            if attempt == attempts:
+                raise RuntimeError(
+                    f"Could not connect to the database at {_target()} after {attempts} attempts: "
+                    f"{type(exc).__name__}: {exc}. Check DATABASE_URL (or the POSTGRES_* variables) "
+                    f"and that the database is running."
+                ) from exc
+            log.warning("database at %s not ready (%s: %s); retrying in %.1fs [%d/%d]",
+                        _target(), type(exc).__name__, exc, delay, attempt, attempts)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 5.0)

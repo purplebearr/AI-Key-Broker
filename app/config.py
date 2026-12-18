@@ -5,6 +5,12 @@ import os
 import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import quote
+
+
+def _env(name: str, default: str = "") -> str:
+    """An environment variable, stripped. Trailing CR survives a CRLF .env file on Windows."""
+    return (os.getenv(name) or default).strip()
 
 
 def _bool(name: str, default: bool) -> bool:
@@ -12,6 +18,24 @@ def _bool(name: str, default: bool) -> bool:
     if v is None:
         return default
     return v.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _postgres_url_from_parts() -> str:
+    """Build a URL from POSTGRES_* parts, percent-encoding the credentials.
+
+    Passwords routinely contain @ : / # ? — characters that are structural in a URL.
+    Composing the URL here instead of in docker-compose.yml means such a password
+    cannot silently turn into part of the host name.
+    """
+    host = _env("POSTGRES_HOST")
+    if not host:
+        return ""
+    user = quote(_env("POSTGRES_USER", "broker"), safe="")
+    password = _env("POSTGRES_PASSWORD")
+    auth = f"{user}:{quote(password, safe='')}" if password else user
+    port = _env("POSTGRES_PORT", "5432")
+    name = quote(_env("POSTGRES_DB", "broker"), safe="")
+    return f"postgresql+asyncpg://{auth}@{host}:{port}/{name}"
 
 
 def _load_secret(data_dir: Path) -> str:
@@ -39,8 +63,9 @@ class Settings:
     secret: str = ""
     trust_proxy_headers: bool = field(default_factory=lambda: _bool("TRUST_PROXY_HEADERS", False))
     cookie_secure: bool = field(default_factory=lambda: _bool("COOKIE_SECURE", False))
-    admin_username: str | None = field(default_factory=lambda: os.getenv("BROKER_ADMIN_USERNAME"))
-    admin_password: str | None = field(default_factory=lambda: os.getenv("BROKER_ADMIN_PASSWORD"))
+    admin_username: str | None = field(default_factory=lambda: _env("BROKER_ADMIN_USERNAME") or None)
+    admin_password: str | None = field(default_factory=lambda: _env("BROKER_ADMIN_PASSWORD") or None)
+    db_connect_attempts: int = field(default_factory=lambda: int(os.getenv("DB_CONNECT_ATTEMPTS", "30")))
     learning_days: float = field(default_factory=lambda: float(os.getenv("LEARNING_DAYS", "3")))
     learning_min_requests: int = field(default_factory=lambda: int(os.getenv("LEARNING_MIN_REQUESTS", "50")))
     purpose_sample_rate: float = field(default_factory=lambda: float(os.getenv("PURPOSE_SAMPLE_RATE", "0.05")))
@@ -51,8 +76,8 @@ class Settings:
 
     def __post_init__(self) -> None:
         if not self.database_url:
-            default = f"sqlite+aiosqlite:///{(self.data_dir / 'broker.db').resolve()}"
-            url = os.getenv("DATABASE_URL", default)
+            default = _postgres_url_from_parts() or f"sqlite+aiosqlite:///{(self.data_dir / 'broker.db').resolve()}"
+            url = _env("DATABASE_URL") or default
             # Accept plain postgres URLs and route them to asyncpg.
             if url.startswith("postgres://"):
                 url = "postgresql+asyncpg://" + url[len("postgres://"):]

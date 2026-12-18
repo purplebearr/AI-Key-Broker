@@ -27,7 +27,13 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+asyncpg://broker:${POSTGRES_PASSWORD:-broker}@db:5432/broker
+      # Passed as parts, not as a URL: a password containing @ : / # ? would otherwise
+      # be parsed as part of the host name.
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: broker
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-broker}
+      POSTGRES_DB: broker
       BROKER_SECRET: ${BROKER_SECRET:?set BROKER_SECRET in .env}
       BROKER_ADMIN_USERNAME: ${BROKER_ADMIN_USERNAME:-admin}
       BROKER_ADMIN_PASSWORD: ${BROKER_ADMIN_PASSWORD:-}
