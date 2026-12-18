@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from . import content, judge
+from . import content, judge, notify
 from .registry import ProviderInfo, registry
 from .state import KeyState, network_of, runtime
 from ..writer import record_event, record_usage
@@ -60,8 +60,22 @@ def _penalize(st: KeyState, points: float, code: str, message: str, now: float,
     record_event(st.cfg.id, kind, code, message, points, detail)
     if change:
         old, new = change
-        record_event(st.cfg.id, "status", f"status_{new}", f"Key moved from {old} to {new} (risk {st.score:.0f})",
-                     0.0, {"from": old, "to": new, "risk": round(st.score, 1)})
+        detail = {"from": old, "to": new, "risk": round(st.score, 1)}
+        record_event(st.cfg.id, "status", f"status_{new}",
+                     f"Key moved from {old} to {new} (risk {st.score:.0f})", 0.0, detail)
+        _notify_status(st, old, new, code, message, detail)
+
+
+def _notify_status(st: KeyState, old: str, new: str, code: str, message: str, detail: dict) -> None:
+    """Tell the owner on every rung of the ladder, without blocking the request."""
+    from ..http import upstream_client
+    try:
+        client = upstream_client()
+    except RuntimeError:  # no client yet (tests, startup)
+        return
+    notify.fire(client, {"event": "key_status_changed", "key_id": st.cfg.id, "key_name": st.cfg.name,
+                         "from": old, "to": new, "risk": detail["risk"], "trigger": code,
+                         "message": message})
 
 
 def status_gate(st: KeyState, now: float) -> Decision:

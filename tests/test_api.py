@@ -177,3 +177,35 @@ async def test_streaming_passes_through_and_accounts_usage(client, monkeypatch):
     st = registry.by_hash[hash_key(raw)]
     assert st.day_tokens == 500  # 200 in + 300 out, read from the stream
     assert st.month_cost == pytest.approx((200 * 4.0 + 300 * 20.0) / 1e6)
+
+
+async def test_risk_ladder_notifies_the_owner_by_webhook(client, monkeypatch):
+    """A key that crosses a rung posts to the configured webhook."""
+    import asyncio
+
+    from app.engine.state import runtime
+
+    await sign_in(client)
+    raw = await make_key(client, allowed_models="claude-opus-5-5", rpm_limit="1000")
+    posted = []
+
+    def hook(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "hooks.test":
+            posted.append(httpx.Response(200, json={}).json() or request.read())
+            return httpx.Response(200)
+        return fake_upstream(request)
+
+    from app import http as broker_http
+    monkeypatch.setattr(broker_http, "_client", httpx.AsyncClient(transport=httpx.MockTransport(hook)))
+    runtime.webhook_url = "https://hooks.test/broker"
+    try:
+        # Three disallowed-model requests (12 points each) cross the watch threshold at 15.
+        for _ in range(3):
+            await client.post("/v1/messages", headers={"authorization": f"Bearer {raw}"},
+                              json={"model": "gpt-4o", "messages": []})
+        await asyncio.sleep(0)
+        st = registry.by_hash[hash_key(raw)]
+        assert st.status in {"watch", "throttled"}
+        assert posted, "expected a webhook call on the status change"
+    finally:
+        runtime.webhook_url = ""
