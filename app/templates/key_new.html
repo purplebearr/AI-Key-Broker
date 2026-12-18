@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>New broker key</h1>
+{% if not providers %}<p class="notice">Connect a provider first.</p>{% else %}
+<form method="post" action="/keys" class="card">
+  <label>Name<input name="name" placeholder="iOS app" required></label>
+  <label>Provider<select name="provider_id">{% for p in providers %}<option value="{{ p.id }}">{{ p.name }} ({{ p.kind }})</option>{% endfor %}</select></label>
+  <label>Allowed models <span class="dim">(comma separated; blank allows any)</span>
+    <input name="allowed_models" placeholder="claude-opus-5-5, claude-haiku-5-5"></label>
+  <label>Purpose <span class="dim">(plain language; used for the purpose check)</span>
+    <textarea name="purpose" rows="3" placeholder="Summarises recipes for the cooking app's iOS client."></textarea></label>
+  <div class="grid">
+    <label>Requests / minute<input name="rpm_limit" type="number" value="60" min="1"></label>
+    <label>Daily token limit <span class="dim">(blank = none)</span><input name="daily_token_limit" type="number" min="1"></label>
+    <label>Monthly budget USD <span class="dim">(blank = none)</span><input name="monthly_budget_usd" type="number" step="0.01" min="0"></label>
+    <label>Max request size KB<input name="max_request_kb" type="number" value="256" min="1"></label>
+  </div>
+  <label>IP allowlist <span class="dim">(CIDRs, comma separated; blank allows any)</span>
+    <input name="ip_allowlist" placeholder="203.0.113.0/24"></label>
+  <p class="dim">The broker learns normal volume, hours, networks and request sizes over the next {{ learning_days }} days. Nothing is penalised during that window.</p>
+  <button type="submit">Create key</button>
+</form>
+{% endif %}
+{% endblock %}

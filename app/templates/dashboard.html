@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="row">
+  <h1>Broker keys</h1>
+  <a class="button" href="/keys/new">New key</a>
+</header>
+{% if not providers %}
+<p class="notice">No upstream provider yet. <a href="/providers">Connect one</a> before creating keys.</p>
+{% endif %}
+<table>
+  <thead><tr><th>Key</th><th>Provider</th><th>Status</th><th>Risk</th><th>Requests 24h</th><th>Spend 24h</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td><a href="/keys/{{ r.key.id }}">{{ r.key.name }}</a><br><code class="dim">{{ r.key.prefix }}</code></td>
+      <td>{{ r.provider.name if r.provider else '—' }}</td>
+      <td><span class="pill {{ r.status }}">{{ r.status }}</span>{% if r.learning %}<span class="pill learning">learning</span>{% endif %}</td>
+      <td>{{ r.risk }}</td>
+      <td>{{ r.requests_24h }}</td>
+      <td>${{ '%.4f'|format(r.spend_24h) }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="6" class="dim">No keys yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Recent activity</h2>
+<table class="compact">
+  <thead><tr><th>When (UTC)</th><th>Kind</th><th>Event</th><th>Risk</th></tr></thead>
+  <tbody>
+  {% for e in events %}
+    <tr><td class="dim">{{ e.ts.strftime('%m-%d %H:%M:%S') }}</td>
+        <td><span class="pill {{ e.kind }}">{{ e.kind }}</span></td>
+        <td>{% if e.key_id %}<a href="/keys/{{ e.key_id }}">#{{ e.key_id }}</a> {% endif %}{{ e.message }}</td>
+        <td>{{ '+%g'|format(e.points) if e.points else '' }}</td></tr>
+  {% else %}
+    <tr><td colspan="4" class="dim">Nothing yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

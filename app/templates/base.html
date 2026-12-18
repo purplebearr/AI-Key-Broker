@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Key broker{% endblock %}</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+{% if user %}
+<nav>
+  <a class="brand" href="/">Key broker</a>
+  <a href="/">Keys</a>
+  <a href="/providers">Providers</a>
+  <a href="/activity">Activity</a>
+  <a href="/settings">Settings</a>
+  <form method="post" action="/logout" class="right"><button class="link">Sign out ({{ user }})</button></form>
+</nav>
+{% endif %}
+<main>{% block content %}{% endblock %}</main>
+</body>
+</html>

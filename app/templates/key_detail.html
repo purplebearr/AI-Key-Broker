@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="row">
+  <h1>{{ key.name }}</h1>
+  <span class="pill {{ status }}">{{ status }}</span>
+  {% if learning %}<span class="pill learning">learning</span>{% endif %}
+</header>
+<p class="dim"><code>{{ key.prefix }}</code> · created {{ key.created_at.strftime('%Y-%m-%d') }}
+   {% if key.last_used_at %}· last used {{ key.last_used_at.strftime('%Y-%m-%d %H:%M') }} UTC{% endif %}</p>
+
+<div class="stats">
+  <div><span class="big">{{ risk }}</span><span class="dim">risk score</span></div>
+  <div><span class="big">{{ requests_total }}</span><span class="dim">requests (7d)</span></div>
+  <div><span class="big">${{ '%.4f'|format(spend_total) }}</span><span class="dim">spend (7d)</span></div>
+  <div><span class="big">{{ state.day_tokens if state else 0 }}</span><span class="dim">tokens today</span></div>
+  <div><span class="big">${{ '%.2f'|format(state.month_cost if state else 0) }}</span><span class="dim">spend this month</span></div>
+</div>
+<p class="dim">Ladder: watch at {{ ladder.watch }}, throttle at {{ ladder.throttle }}, suspend at {{ ladder.suspend }}, revoke at {{ ladder.revoke }}.</p>
+
+<form method="post" action="/keys/{{ key.id }}/status" class="inline">
+  {% if status in ('suspended', 'watch', 'throttled') %}<button name="action" value="restore">Restore to active</button>{% endif %}
+  {% if status != 'revoked' %}
+    {% if status != 'suspended' %}<button name="action" value="suspend">Suspend</button>{% endif %}
+    <button class="danger" name="action" value="revoke">Revoke</button>
+  {% endif %}
+</form>
+<form method="post" action="/keys/{{ key.id }}/rotate" class="inline"><button>Rotate key</button></form>
+<form method="post" action="/keys/{{ key.id }}/delete" class="inline"><button class="danger">Delete</button></form>
+
+<div class="card">
+  <h2>Settings</h2>
+  <form method="post" action="/keys/{{ key.id }}/update">
+    <label>Name<input name="name" value="{{ key.name }}" required></label>
+    <label>Provider<select name="provider_id">{% for p in providers %}<option value="{{ p.id }}" {% if p.id == key.provider_id %}selected{% endif %}>{{ p.name }} ({{ p.kind }})</option>{% endfor %}</select></label>
+    <label>Allowed models<input name="allowed_models" value="{{ key.allowed_models|join(', ') }}"></label>
+    <label>Purpose<textarea name="purpose" rows="3">{{ key.purpose }}</textarea></label>
+    <div class="grid">
+      <label>Requests / minute<input name="rpm_limit" type="number" value="{{ key.rpm_limit }}" min="1"></label>
+      <label>Daily token limit<input name="daily_token_limit" type="number" value="{{ key.daily_token_limit or '' }}"></label>
+      <label>Monthly budget USD<input name="monthly_budget_usd" type="number" step="0.01" value="{{ key.monthly_budget_usd or '' }}"></label>
+      <label>Max request size KB<input name="max_request_kb" type="number" value="{{ key.max_request_kb }}" min="1"></label>
+    </div>
+    <label>IP allowlist<input name="ip_allowlist" value="{{ key.ip_allowlist|join(', ') }}"></label>
+    <button type="submit">Save</button>
+  </form>
+</div>
+
+<h2>Events</h2>
+<table class="compact">
+  <thead><tr><th>When (UTC)</th><th>Kind</th><th>Event</th><th>Risk</th></tr></thead>
+  <tbody>
+  {% for e in events %}
+    <tr><td class="dim">{{ e.ts.strftime('%m-%d %H:%M:%S') }}</td>
+        <td><span class="pill {{ e.kind }}">{{ e.kind }}</span></td>
+        <td>{{ e.message }}</td><td>{{ '+%g'|format(e.points) if e.points else '' }}</td></tr>
+  {% else %}<tr><td colspan="4" class="dim">No events.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endblock %}

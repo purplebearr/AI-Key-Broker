@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="row">
+  <h1>Activity</h1>
+  <form method="post" action="/flush" class="inline"><button>Flush pending</button></form>
+</header>
+<p>
+  <a href="/activity" class="{{ 'on' if not kind }}">All</a> ·
+  <a href="/activity?kind=block" class="{{ 'on' if kind == 'block' }}">Blocks</a> ·
+  <a href="/activity?kind=flag" class="{{ 'on' if kind == 'flag' }}">Flags</a> ·
+  <a href="/activity?kind=status" class="{{ 'on' if kind == 'status' }}">Status changes</a> ·
+  <a href="/activity?kind=admin" class="{{ 'on' if kind == 'admin' }}">Admin</a>
+</p>
+<table class="compact">
+  <thead><tr><th>When (UTC)</th><th>Kind</th><th>Key</th><th>Event</th><th>Risk</th></tr></thead>
+  <tbody>
+  {% for e in events %}
+    <tr><td class="dim">{{ e.ts.strftime('%m-%d %H:%M:%S') }}</td>
+        <td><span class="pill {{ e.kind }}">{{ e.kind }}</span></td>
+        <td>{% if e.key_id %}<a href="/keys/{{ e.key_id }}">{{ names.get(e.key_id, e.key_id) }}</a>{% else %}—{% endif %}</td>
+        <td>{{ e.message }}</td><td>{{ '+%g'|format(e.points) if e.points else '' }}</td></tr>
+  {% else %}<tr><td colspan="5" class="dim">Nothing yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endblock %}

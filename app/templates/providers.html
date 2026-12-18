@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Upstream providers</h1>
+<p class="dim">Provider keys are encrypted at rest and never leave the broker.</p>
+<table>
+  <thead><tr><th>Name</th><th>Type</th><th>Base URL</th><th>Judge model</th><th>Keys</th><th></th></tr></thead>
+  <tbody>
+  {% for p in providers %}
+    <tr>
+      <td>{{ p.name }}</td><td>{{ p.kind }}</td><td><code>{{ p.base_url }}</code></td>
+      <td>{{ p.judge_model or '—' }}</td><td>{{ in_use.get(p.id, 0) }}</td>
+      <td class="actions">
+        <form method="post" action="/providers/{{ p.id }}/rotate" class="inline">
+          <input name="api_key" type="password" placeholder="new provider key" required>
+          <button>Rotate</button>
+        </form>
+        {% if not in_use.get(p.id) %}
+        <form method="post" action="/providers/{{ p.id }}/delete" class="inline"><button class="danger">Delete</button></form>
+        {% endif %}
+      </td>
+    </tr>
+  {% else %}<tr><td colspan="6" class="dim">None connected.</td></tr>{% endfor %}
+  </tbody>
+</table>
+
+<div class="card">
+  <h2>Connect a provider</h2>
+  <form method="post" action="/providers">
+    <label>Name<input name="name" placeholder="Anthropic production" required></label>
+    <label>Type
+      <select name="kind">
+        <option value="anthropic">Anthropic</option>
+        <option value="openai">OpenAI-compatible</option>
+      </select>
+    </label>
+    <label>Base URL <span class="dim">(blank for the default)</span><input name="base_url" placeholder="https://api.anthropic.com"></label>
+    <label>Provider API key<input name="api_key" type="password" required></label>
+    <label>Judge model for purpose checks <span class="dim">(blank for the provider default)</span>
+      <input name="judge_model" placeholder="claude-haiku-5-5"></label>
+    <button type="submit">Connect</button>
+  </form>
+</div>
+{% endblock %}

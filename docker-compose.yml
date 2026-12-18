@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: broker
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-broker}
+      POSTGRES_DB: broker
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - synchronous_commit=off
+      - -c
+      - max_connections=100
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U broker -d broker"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  broker:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://broker:${POSTGRES_PASSWORD:-broker}@db:5432/broker
+      BROKER_SECRET: ${BROKER_SECRET:?set BROKER_SECRET in .env}
+      BROKER_ADMIN_USERNAME: ${BROKER_ADMIN_USERNAME:-admin}
+      BROKER_ADMIN_PASSWORD: ${BROKER_ADMIN_PASSWORD:-}
+      TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    ports:
+      - "${BROKER_PORT:-8080}:8080"
+    volumes:
+      - brokerdata:/data
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  brokerdata:
